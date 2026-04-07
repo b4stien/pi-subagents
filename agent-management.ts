@@ -4,6 +4,7 @@ import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
 import {
 	type AgentConfig,
+	type AgentDiscoveryOptions,
 	type AgentScope,
 	type AgentSource,
 	type ChainConfig,
@@ -67,14 +68,14 @@ function allAgents(d: { builtin: AgentConfig[]; user: AgentConfig[]; project: Ag
 	return [...d.builtin, ...d.user, ...d.project];
 }
 
-function availableNames(cwd: string, kind: "agent" | "chain"): string[] {
-	const d = discoverAgentsAll(cwd);
+function availableNames(cwd: string, kind: "agent" | "chain", discoveryOptions?: AgentDiscoveryOptions): string[] {
+	const d = discoverAgentsAll(cwd, discoveryOptions);
 	const items = kind === "agent" ? allAgents(d) : d.chains;
 	return [...new Set(items.map((x) => x.name))].sort((a, b) => a.localeCompare(b));
 }
 
-export function findAgents(name: string, cwd: string, scope: AgentScope = "both"): AgentConfig[] {
-	const d = discoverAgentsAll(cwd);
+export function findAgents(name: string, cwd: string, scope: AgentScope = "both", discoveryOptions?: AgentDiscoveryOptions): AgentConfig[] {
+	const d = discoverAgentsAll(cwd, discoveryOptions);
 	const raw = name.trim();
 	const sanitized = sanitizeName(raw);
 	return allAgents(d)
@@ -82,16 +83,16 @@ export function findAgents(name: string, cwd: string, scope: AgentScope = "both"
 		.sort((a, b) => a.source.localeCompare(b.source));
 }
 
-export function findChains(name: string, cwd: string, scope: AgentScope = "both"): ChainConfig[] {
+export function findChains(name: string, cwd: string, scope: AgentScope = "both", discoveryOptions?: AgentDiscoveryOptions): ChainConfig[] {
 	const raw = name.trim();
 	const sanitized = sanitizeName(raw);
-	return discoverAgentsAll(cwd).chains
+	return discoverAgentsAll(cwd, discoveryOptions).chains
 		.filter((c) => (scope === "both" || c.source === scope) && (c.name === raw || c.name === sanitized))
 		.sort((a, b) => a.source.localeCompare(b.source));
 }
 
-function nameExistsInScope(cwd: string, scope: ManagementScope, name: string, excludePath?: string): boolean {
-	const d = discoverAgentsAll(cwd);
+function nameExistsInScope(cwd: string, scope: ManagementScope, name: string, excludePath?: string, discoveryOptions?: AgentDiscoveryOptions): boolean {
+	const d = discoverAgentsAll(cwd, discoveryOptions);
 	for (const a of scope === "user" ? d.user : d.project) {
 		if (a.name === name && a.filePath !== excludePath) return true;
 	}
@@ -101,8 +102,8 @@ function nameExistsInScope(cwd: string, scope: ManagementScope, name: string, ex
 	return false;
 }
 
-function unknownChainAgents(cwd: string, steps: ChainStepConfig[]): string[] {
-	const d = discoverAgentsAll(cwd);
+function unknownChainAgents(cwd: string, steps: ChainStepConfig[], discoveryOptions?: AgentDiscoveryOptions): string[] {
+	const d = discoverAgentsAll(cwd, discoveryOptions);
 	const known = new Set(allAgents(d).map((a) => a.name));
 	return [...new Set(steps.map((s) => s.agent).filter((a) => !known.has(a)))].sort((a, b) => a.localeCompare(b));
 }
@@ -322,24 +323,24 @@ export function formatChainDetail(chain: ChainConfig): string {
 	return lines.join("\n");
 }
 
-export function handleList(params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleList(params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	const scope = normalizeListScope(params.agentScope) ?? "both";
-	const d = discoverAgentsAll(ctx.cwd);
+	const d = discoverAgentsAll(ctx.cwd, discoveryOptions);
 	const agents = allAgents(d).filter((a) => scope === "both" || a.source === "builtin" || a.source === scope).sort((a, b) => a.name.localeCompare(b.name));
 	const chains = d.chains.filter((c) => scope === "both" || c.source === scope).sort((a, b) => a.name.localeCompare(b.name));
 	const lines = ["Agents:", ...(agents.length ? agents.map((a) => `- ${a.name} (${a.source}): ${a.description}`) : ["- (none)"]), "", "Chains:", ...(chains.length ? chains.map((c) => `- ${c.name} (${c.source}): ${c.description}`) : ["- (none)"])];
 	return result(lines.join("\n"));
 }
 
-export function handleGet(params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleGet(params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	if (!params.agent && !params.chainName) return result("Specify 'agent' or 'chainName' for get.", true);
 	const hasBoth = Boolean(params.agent && params.chainName);
 	const blocks: string[] = [];
 	let anyFound = false;
 	if (params.agent) {
-		const matches = findAgents(params.agent, ctx.cwd, "both");
+		const matches = findAgents(params.agent, ctx.cwd, "both", discoveryOptions);
 		if (!matches.length) {
-			const msg = `Agent '${params.agent}' not found. Available: ${availableNames(ctx.cwd, "agent").join(", ") || "none"}.`;
+			const msg = `Agent '${params.agent}' not found. Available: ${availableNames(ctx.cwd, "agent", discoveryOptions).join(", ") || "none"}.`;
 			if (!hasBoth) return result(msg, true);
 			blocks.push(msg);
 		} else {
@@ -348,9 +349,9 @@ export function handleGet(params: ManagementParams, ctx: ManagementContext): Age
 		}
 	}
 	if (params.chainName) {
-		const matches = findChains(params.chainName, ctx.cwd, "both");
+		const matches = findChains(params.chainName, ctx.cwd, "both", discoveryOptions);
 		if (!matches.length) {
-			const msg = `Chain '${params.chainName}' not found. Available: ${availableNames(ctx.cwd, "chain").join(", ") || "none"}.`;
+			const msg = `Chain '${params.chainName}' not found. Available: ${availableNames(ctx.cwd, "chain", discoveryOptions).join(", ") || "none"}.`;
 			if (!hasBoth) return result(msg, true);
 			blocks.push(msg);
 		} else {
@@ -361,7 +362,7 @@ export function handleGet(params: ManagementParams, ctx: ManagementContext): Age
 	return result(blocks.join("\n\n"), !anyFound);
 }
 
-export function handleCreate(params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleCreate(params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	const cfg = configObject(params.config);
 	if (!cfg) return result("config required for create.", true);
 	if (typeof cfg.name !== "string" || !cfg.name.trim()) return result("config.name is required and must be a non-empty string.", true);
@@ -372,10 +373,10 @@ export function handleCreate(params: ManagementParams, ctx: ManagementContext): 
 	if (scopeRaw !== "user" && scopeRaw !== "project") return result("config.scope must be 'user' or 'project'.", true);
 	const scope = scopeRaw as ManagementScope;
 	const isChain = hasKey(cfg, "steps");
-	const d = discoverAgentsAll(ctx.cwd);
+	const d = discoverAgentsAll(ctx.cwd, discoveryOptions);
 	const targetDir = scope === "user" ? d.userDir : d.projectDir ?? path.join(ctx.cwd, ".pi", "agents");
 	fs.mkdirSync(targetDir, { recursive: true });
-	if (nameExistsInScope(ctx.cwd, scope, name)) return result(`Name '${name}' already exists in ${scope} scope. Use update instead.`, true);
+	if (nameExistsInScope(ctx.cwd, scope, name, undefined, discoveryOptions)) return result(`Name '${name}' already exists in ${scope} scope. Use update instead.`, true);
 	const targetPath = path.join(targetDir, isChain ? `${name}.chain.md` : `${name}.md`);
 	if (fs.existsSync(targetPath)) return result(`File already exists at ${targetPath} but is not a valid ${isChain ? "chain" : "agent"} definition. Remove or rename it first.`, true);
 	const warnings: string[] = [];
@@ -385,7 +386,7 @@ export function handleCreate(params: ManagementParams, ctx: ManagementContext): 
 		if (parsed.error) return result(parsed.error, true);
 		const chain: ChainConfig = { name, description: cfg.description.trim(), source: scope, filePath: targetPath, steps: parsed.steps! };
 		fs.writeFileSync(targetPath, serializeChain(chain), "utf-8");
-		const missing = unknownChainAgents(ctx.cwd, chain.steps);
+		const missing = unknownChainAgents(ctx.cwd, chain.steps, discoveryOptions);
 		if (missing.length) warnings.push(`Warning: chain steps reference unknown agents: ${missing.join(", ")}.`);
 		warnings.push(...chainStepWarnings(ctx, chain.steps));
 		return result([`Created chain '${name}' at ${targetPath}.`, ...warnings].join("\n"));
@@ -401,7 +402,7 @@ export function handleCreate(params: ManagementParams, ctx: ManagementContext): 
 	return result([`Created agent '${name}' at ${targetPath}.`, ...warnings].join("\n"));
 }
 
-export function handleUpdate(params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleUpdate(params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	if (!params.agent && !params.chainName) return result("Specify 'agent' or 'chainName' for update.", true);
 	if (params.agent && params.chainName) return result("Specify either 'agent' or 'chainName', not both.", true);
 	const cfg = configObject(params.config);
@@ -409,7 +410,7 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 	const warnings: string[] = [];
 	if (params.agent) {
 		const scopeHint = asDisambiguationScope(params.agentScope);
-		const targetOrError = resolveTarget("agent", params.agent, findAgents(params.agent, ctx.cwd, scopeHint ?? "both"), ctx.cwd, params.agentScope);
+		const targetOrError = resolveTarget("agent", params.agent, findAgents(params.agent, ctx.cwd, scopeHint ?? "both", discoveryOptions), ctx.cwd, params.agentScope);
 		if ("content" in targetOrError) return targetOrError;
 		const target = targetOrError;
 		const updated: AgentConfig = { ...target };
@@ -443,7 +444,7 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 		}
 		fs.writeFileSync(updated.filePath, serializeAgent(updated), "utf-8");
 		if (updated.name !== oldName) {
-			const refs = discoverAgentsAll(ctx.cwd).chains.filter((c) => c.steps.some((s) => s.agent === oldName)).map((c) => `${c.name} (${c.source})`);
+			const refs = discoverAgentsAll(ctx.cwd, discoveryOptions).chains.filter((c) => c.steps.some((s) => s.agent === oldName)).map((c) => `${c.name} (${c.source})`);
 			if (refs.length) warnings.push(`Warning: chains still reference '${oldName}': ${refs.join(", ")}.`);
 		}
 		const headline = updated.name === oldName
@@ -452,7 +453,7 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 		return result([headline, ...warnings].join("\n"));
 	}
 	const scopeHint = asDisambiguationScope(params.agentScope);
-	const targetOrError = resolveTarget("chain", params.chainName!, findChains(params.chainName!, ctx.cwd, scopeHint ?? "both"), ctx.cwd, params.agentScope);
+	const targetOrError = resolveTarget("chain", params.chainName!, findChains(params.chainName!, ctx.cwd, scopeHint ?? "both", discoveryOptions), ctx.cwd, params.agentScope);
 	if ("content" in targetOrError) return targetOrError;
 	const target = targetOrError;
 	const updated: ChainConfig = { ...target, steps: [...target.steps] };
@@ -476,7 +477,7 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 	if (hasKey(cfg, "description")) updated.description = (cfg.description as string).trim();
 	if (parsedSteps) {
 		updated.steps = parsedSteps;
-		const missing = unknownChainAgents(ctx.cwd, updated.steps);
+		const missing = unknownChainAgents(ctx.cwd, updated.steps, discoveryOptions);
 		if (missing.length) warnings.push(`Warning: chain steps reference unknown agents: ${missing.join(", ")}.`);
 		warnings.push(...chainStepWarnings(ctx, updated.steps));
 	}
@@ -493,34 +494,34 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 	return result([headline, ...warnings].join("\n"));
 }
 
-export function handleDelete(params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleDelete(params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	if (!params.agent && !params.chainName) return result("Specify 'agent' or 'chainName' for delete.", true);
 	if (params.agent && params.chainName) return result("Specify either 'agent' or 'chainName', not both.", true);
 	const scopeHint = asDisambiguationScope(params.agentScope);
 	if (params.agent) {
-		const targetOrError = resolveTarget("agent", params.agent, findAgents(params.agent, ctx.cwd, scopeHint ?? "both"), ctx.cwd, params.agentScope);
+		const targetOrError = resolveTarget("agent", params.agent, findAgents(params.agent, ctx.cwd, scopeHint ?? "both", discoveryOptions), ctx.cwd, params.agentScope);
 		if ("content" in targetOrError) return targetOrError;
 		const target = targetOrError;
 		fs.unlinkSync(target.filePath);
-		const refs = discoverAgentsAll(ctx.cwd).chains.filter((c) => c.steps.some((s) => s.agent === target.name)).map((c) => `${c.name} (${c.source})`);
+		const refs = discoverAgentsAll(ctx.cwd, discoveryOptions).chains.filter((c) => c.steps.some((s) => s.agent === target.name)).map((c) => `${c.name} (${c.source})`);
 		const lines = [`Deleted agent '${target.name}' at ${target.filePath}.`];
 		if (refs.length) lines.push(`Warning: chains reference deleted agent '${target.name}': ${refs.join(", ")}.`);
 		return result(lines.join("\n"));
 	}
-	const targetOrError = resolveTarget("chain", params.chainName!, findChains(params.chainName!, ctx.cwd, scopeHint ?? "both"), ctx.cwd, params.agentScope);
+	const targetOrError = resolveTarget("chain", params.chainName!, findChains(params.chainName!, ctx.cwd, scopeHint ?? "both", discoveryOptions), ctx.cwd, params.agentScope);
 	if ("content" in targetOrError) return targetOrError;
 	const target = targetOrError;
 	fs.unlinkSync(target.filePath);
 	return result(`Deleted chain '${target.name}' at ${target.filePath}.`);
 }
 
-export function handleManagementAction(action: string, params: ManagementParams, ctx: ManagementContext): AgentToolResult<Details> {
+export function handleManagementAction(action: string, params: ManagementParams, ctx: ManagementContext, discoveryOptions?: AgentDiscoveryOptions): AgentToolResult<Details> {
 	switch (action as ManagementAction) {
-		case "list": return handleList(params, ctx);
-		case "get": return handleGet(params, ctx);
-		case "create": return handleCreate(params, ctx);
-		case "update": return handleUpdate(params, ctx);
-		case "delete": return handleDelete(params, ctx);
+		case "list": return handleList(params, ctx, discoveryOptions);
+		case "get": return handleGet(params, ctx, discoveryOptions);
+		case "create": return handleCreate(params, ctx, discoveryOptions);
+		case "update": return handleUpdate(params, ctx, discoveryOptions);
+		case "delete": return handleDelete(params, ctx, discoveryOptions);
 		default: return result(`Unknown action: ${action}`, true);
 	}
 }

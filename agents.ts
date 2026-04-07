@@ -60,6 +60,10 @@ export interface AgentDiscoveryResult {
 	projectAgentsDir: string | null;
 }
 
+export interface AgentDiscoveryOptions {
+	disableBuiltinAgents?: boolean;
+}
+
 function loadAgentsFromDir(dir: string, source: AgentSource): AgentConfig[] {
 	const agents: AgentConfig[] = [];
 
@@ -226,13 +230,17 @@ function findNearestProjectAgentsDir(cwd: string): string | null {
 
 const BUILTIN_AGENTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "agents");
 
-export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryResult {
+function loadBuiltinAgents(options?: AgentDiscoveryOptions): AgentConfig[] {
+	return options?.disableBuiltinAgents ? [] : loadAgentsFromDir(BUILTIN_AGENTS_DIR, "builtin");
+}
+
+export function discoverAgents(cwd: string, scope: AgentScope, options?: AgentDiscoveryOptions): AgentDiscoveryResult {
 	const userDirOld = path.join(os.homedir(), ".pi", "agent", "agents");
 	const userDirNew = path.join(os.homedir(), ".agents");
 	const projectAgentsDir = findNearestProjectAgentsDir(cwd);
 
-	const builtinAgents = loadAgentsFromDir(BUILTIN_AGENTS_DIR, "builtin");
-	
+	const builtinAgents = loadBuiltinAgents(options);
+
 	const userAgentsOld = scope === "project" ? [] : loadAgentsFromDir(userDirOld, "user");
 	const userAgentsNew = scope === "project" ? [] : loadAgentsFromDir(userDirNew, "user");
 	const userAgents = [...userAgentsOld, ...userAgentsNew];
@@ -243,7 +251,7 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 	return { agents, projectAgentsDir };
 }
 
-export function discoverAgentsAll(cwd: string): {
+export function discoverAgentsAll(cwd: string, options?: AgentDiscoveryOptions): {
 	builtin: AgentConfig[];
 	user: AgentConfig[];
 	project: AgentConfig[];
@@ -255,7 +263,7 @@ export function discoverAgentsAll(cwd: string): {
 	const userDirNew = path.join(os.homedir(), ".agents");
 	const projectDir = findNearestProjectAgentsDir(cwd);
 
-	const builtin = loadAgentsFromDir(BUILTIN_AGENTS_DIR, "builtin");
+	const builtin = loadBuiltinAgents(options);
 	const user = [
 		...loadAgentsFromDir(userDirOld, "user"),
 		...loadAgentsFromDir(userDirNew, "user"),

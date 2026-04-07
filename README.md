@@ -50,7 +50,7 @@ Agents are markdown files with YAML frontmatter that define specialized subagent
 
 Use `agentScope` parameter to control discovery: `"user"`, `"project"`, or `"both"` (default; project takes priority).
 
-**Builtin agents:** The extension ships with ready-to-use agents — `scout`, `planner`, `worker`, `reviewer`, `context-builder`, `researcher`, and `delegate`. They load at lowest priority so any user or project agent with the same name overrides them. Builtin agents appear with a `[builtin]` badge in listings and cannot be modified through management actions (create a same-named user agent to override instead).
+**Builtin agents:** The extension ships with ready-to-use agents — `scout`, `planner`, `worker`, `reviewer`, `context-builder`, `researcher`, and `delegate`. They load at lowest priority so any user or project agent with the same name overrides them. Builtin agents appear with a `[builtin]` badge in listings and cannot be modified through management actions (create a same-named user agent to override instead). To hide them entirely and only expose your own agents, set `disableBuiltinAgents: true` in the extension config.
 
 > **Note:** The `researcher` agent uses `web_search`, `fetch_content`, and `get_search_content` tools which require the [pi-web-access](https://github.com/nicobailon/pi-web-access) extension. Install it with `pi install npm:pi-web-access`.
 
@@ -752,6 +752,16 @@ Session root resolution follows this precedence:
 3. Derived from parent session (stored alongside parent session file)
 
 Sessions are always enabled — every subagent run gets a session directory for tracking.
+
+### `disableBuiltinAgents`
+
+Set `disableBuiltinAgents` to hide the package's shipped builtin agents entirely. When enabled, discovery and management only include your user/project agents and chains.
+
+```json
+{
+  "disableBuiltinAgents": true
+}
+```
 
 ### `maxSubagentDepth`
 

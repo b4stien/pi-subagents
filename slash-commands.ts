@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
 import { Key, matchesKey } from "@mariozechner/pi-tui";
-import { discoverAgents, discoverAgentsAll } from "./agents.js";
+import { type AgentDiscoveryOptions, discoverAgents, discoverAgentsAll } from "./agents.js";
 import { AgentManagerComponent, type ManagerResult } from "./agent-manager.js";
 import { SubagentsStatusComponent } from "./subagents-status.js";
 import { discoverAvailableSkills } from "./skills.js";
@@ -84,8 +84,8 @@ const extractExecutionFlags = (rawArgs: string): { args: string; bg: boolean; fo
 	return { args, bg, fork };
 };
 
-const makeAgentCompletions = (state: SubagentState, multiAgent: boolean) => (prefix: string) => {
-	const agents = discoverAgents(state.baseCwd, "both").agents;
+const makeAgentCompletions = (state: SubagentState, discoveryOptions: AgentDiscoveryOptions | undefined, multiAgent: boolean) => (prefix: string) => {
+	const agents = discoverAgents(state.baseCwd, "both", discoveryOptions).agents;
 	if (!multiAgent) {
 		if (prefix.includes(" ")) return null;
 		return agents.filter((a) => a.name.startsWith(prefix)).map((a) => ({ value: a.name, label: a.name }));
@@ -244,8 +244,9 @@ async function runSlashSubagent(
 async function openAgentManager(
 	pi: ExtensionAPI,
 	ctx: ExtensionContext,
+	discoveryOptions?: AgentDiscoveryOptions,
 ): Promise<void> {
-	const agentData = { ...discoverAgentsAll(ctx.cwd), cwd: ctx.cwd };
+	const agentData = { ...discoverAgentsAll(ctx.cwd, discoveryOptions), cwd: ctx.cwd };
 	const models = ctx.modelRegistry.getAvailable().map((m) => ({
 		provider: m.provider,
 		id: m.id,
@@ -312,6 +313,7 @@ const parseAgentArgs = (
 	args: string,
 	command: string,
 	ctx: ExtensionContext,
+	discoveryOptions?: AgentDiscoveryOptions,
 ): { steps: ParsedStep[]; task: string } | null => {
 	const input = args.trim();
 	const usage = `Usage: /${command} agent1 "task1" -> agent2 "task2"`;
@@ -364,7 +366,7 @@ const parseAgentArgs = (
 		ctx.ui.notify(usage, "error");
 		return null;
 	}
-	const agents = discoverAgents(state.baseCwd, "both").agents;
+	const agents = discoverAgents(state.baseCwd, "both", discoveryOptions).agents;
 	for (const step of steps) {
 		if (!agents.find((a) => a.name === step.name)) {
 			ctx.ui.notify(`Unknown agent: ${step.name}`, "error");
@@ -385,17 +387,18 @@ const parseAgentArgs = (
 export function registerSlashCommands(
 	pi: ExtensionAPI,
 	state: SubagentState,
+	discoveryOptions?: AgentDiscoveryOptions,
 ): void {
 	pi.registerCommand("agents", {
 		description: "Open the Agents Manager",
 		handler: async (_args, ctx) => {
-			await openAgentManager(pi, ctx);
+			await openAgentManager(pi, ctx, discoveryOptions);
 		},
 	});
 
 	pi.registerCommand("run", {
 		description: "Run a subagent directly: /run agent[output=file] task [--bg] [--fork]",
-		getArgumentCompletions: makeAgentCompletions(state, false),
+		getArgumentCompletions: makeAgentCompletions(state, discoveryOptions, false),
 		handler: async (args, ctx) => {
 			const { args: cleanedArgs, bg, fork } = extractExecutionFlags(args);
 			const input = cleanedArgs.trim();
@@ -405,7 +408,7 @@ export function registerSlashCommands(
 			const task = input.slice(firstSpace + 1).trim();
 			if (!task) { ctx.ui.notify("Usage: /run <agent> <task> [--bg] [--fork]", "error"); return; }
 
-			const agents = discoverAgents(state.baseCwd, "both").agents;
+			const agents = discoverAgents(state.baseCwd, "both", discoveryOptions).agents;
 			if (!agents.find((a) => a.name === agentName)) { ctx.ui.notify(`Unknown agent: ${agentName}`, "error"); return; }
 
 			let finalTask = task;
@@ -424,10 +427,10 @@ export function registerSlashCommands(
 
 	pi.registerCommand("chain", {
 		description: "Run agents in sequence: /chain scout \"task\" -> planner [--bg] [--fork]",
-		getArgumentCompletions: makeAgentCompletions(state, true),
+		getArgumentCompletions: makeAgentCompletions(state, discoveryOptions, true),
 		handler: async (args, ctx) => {
 			const { args: cleanedArgs, bg, fork } = extractExecutionFlags(args);
-			const parsed = parseAgentArgs(state, cleanedArgs, "chain", ctx);
+			const parsed = parseAgentArgs(state, cleanedArgs, "chain", ctx, discoveryOptions);
 			if (!parsed) return;
 			const chain = parsed.steps.map(({ name, config, task: stepTask }, i) => ({
 				agent: name,
@@ -447,10 +450,10 @@ export function registerSlashCommands(
 
 	pi.registerCommand("parallel", {
 		description: "Run agents in parallel: /parallel scout \"task1\" -> reviewer \"task2\" [--bg] [--fork]",
-		getArgumentCompletions: makeAgentCompletions(state, true),
+		getArgumentCompletions: makeAgentCompletions(state, discoveryOptions, true),
 		handler: async (args, ctx) => {
 			const { args: cleanedArgs, bg, fork } = extractExecutionFlags(args);
-			const parsed = parseAgentArgs(state, cleanedArgs, "parallel", ctx);
+			const parsed = parseAgentArgs(state, cleanedArgs, "parallel", ctx, discoveryOptions);
 			if (!parsed) return;
 			if (parsed.steps.length > MAX_PARALLEL) { ctx.ui.notify(`Max ${MAX_PARALLEL} parallel tasks`, "error"); return; }
 			const tasks = parsed.steps.map(({ name, config, task: stepTask }) => ({
@@ -481,7 +484,7 @@ export function registerSlashCommands(
 
 	pi.registerShortcut("ctrl+shift+a", {
 		handler: async (ctx) => {
-			await openAgentManager(pi, ctx);
+			await openAgentManager(pi, ctx, discoveryOptions);
 		},
 	});
 }

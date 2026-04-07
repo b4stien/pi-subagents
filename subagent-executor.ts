@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
-import { type AgentConfig, type AgentScope } from "./agents.js";
+import { type AgentConfig, type AgentDiscoveryOptions, type AgentScope } from "./agents.js";
 import { getArtifactsDir } from "./artifacts.js";
 import { ChainClarifyComponent, type ChainClarifyResult, type ModelInfo } from "./chain-clarify.js";
 import { executeChain } from "./chain-execution.js";
@@ -1046,6 +1046,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 		ctx: ExtensionContext,
 	): Promise<AgentToolResult<Details>> => {
 		deps.state.baseCwd = ctx.cwd;
+		const agentDiscoveryOptions: AgentDiscoveryOptions = { disableBuiltinAgents: deps.config.disableBuiltinAgents === true };
 		if (params.action) {
 			const validActions = ["list", "get", "create", "update", "delete"];
 			if (!validActions.includes(params.action)) {
@@ -1055,7 +1056,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 					details: { mode: "management" as const, results: [] },
 				};
 			}
-			return handleManagementAction(params.action, params, ctx);
+			return handleManagementAction(params.action, params, ctx, agentDiscoveryOptions);
 		}
 
 		const { blocked, depth, maxDepth } = checkSubagentDepth(deps.config.maxSubagentDepth);
